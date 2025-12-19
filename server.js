@@ -16,19 +16,24 @@ const pool = require('./config/database');
 const { initDatabase } = require('./utils/dbInit');
 const authRoutes = require('./routes/auth');
 const messageRoutes = require('./routes/messages');
+const analyticsRoutes = require('./routes/analytics');
+const schedulerRoutes = require('./routes/scheduler');
+const meetingsRoutes = require('./routes/meetings');
 const User = require('./models/User');
+const { initRabbitMQ, closeRabbitMQ } = require('./services/rabbitmq');
 
 validateAndNormalizeEnv();
 
 const app = express();
 const server = http.createServer(app);
 const PORT = process.env.PORT || 3000;
-const FRONTEND_URL = process.env.FRONTEND_URL || `http://localhost:${PORT}`;
+const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3001';
 
 const io = socketIo(server, {
   cors: {
-    origin: FRONTEND_URL,
-    methods: ["GET", "POST"]
+    origin: [FRONTEND_URL, 'http://localhost:3000', 'http://localhost:3001'],
+    methods: ["GET", "POST"],
+    credentials: true
   }
 });
 
@@ -36,8 +41,15 @@ const connectedUsers = new Map();
 
 app.set('io', io);
 app.set('connectedUsers', connectedUsers);
-app.use(helmet());
-app.use(cors({ origin: FRONTEND_URL, credentials: true }));
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: "cross-origin" }
+}));
+app.use(cors({ 
+  origin: [FRONTEND_URL, 'http://localhost:3000', 'http://localhost:3001'],
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization']
+}));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 
@@ -50,8 +62,11 @@ app.use('/api/', apiLimiter);
 
 app.use(express.static(path.join(__dirname, 'public')));
 
-app.use('/api', authRoutes);
+app.use('/api/auth', authRoutes);
 app.use('/api', messageRoutes);
+app.use('/api', analyticsRoutes);
+app.use('/api/scheduler', schedulerRoutes);
+app.use('/api', meetingsRoutes);
 
 app.get('/health', async (req, res) => {
   try {
@@ -138,6 +153,13 @@ const startServer = async () => {
     logger.info('Initializing database...');
     await initDatabase(pool);
 
+    // Initialize RabbitMQ connection
+    try {
+      await initRabbitMQ();
+    } catch (rmqError) {
+      logger.warn('RabbitMQ initialization failed, continuing without it:', rmqError.message);
+    }
+
     server.listen(PORT, () => {
       logger.info(`🚀 Chat server running on port ${PORT}`);
       logger.info(`📊 Health check: http://localhost:${PORT}/health`);
@@ -149,10 +171,11 @@ const startServer = async () => {
   }
 };
 
-const gracefulShutdown = (signal) => {
+const gracefulShutdown = async (signal) => {
   logger.info(`${signal} received, shutting down gracefully.`);
-  server.close(() => {
+  server.close(async () => {
     logger.info('HTTP server closed.');
+    await closeRabbitMQ();
     pool.end(() => {
       logger.info('Database pool closed.');
       process.exit(0);

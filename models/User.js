@@ -27,6 +27,12 @@ class User {
     return result.rows[0];
   }
 
+  static async findByName(name) {
+    const query = 'SELECT id, name, email, created_at FROM users WHERE LOWER(name) = LOWER($1) LIMIT 1';
+    const result = await db.query(query, [name]);
+    return result.rows[0];
+  }
+
   static async getAllUsers() {
     const query = 'SELECT id, name, email, created_at FROM users ORDER BY name';
     const result = await db.query(query);

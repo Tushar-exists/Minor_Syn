@@ -48,6 +48,39 @@ class Message {
     return result.rows;
   }
 
+  static async getRecentChats(userId) {
+    const query = `
+      SELECT DISTINCT
+        CASE 
+          WHEN m.sender_id = $1 THEN m.receiver_id 
+          ELSE m.sender_id 
+        END as other_user_id,
+        u.name as other_user_name,
+        u.email as other_user_email,
+        MAX(m.created_at) as last_message_time,
+        (SELECT message FROM messages 
+         WHERE (sender_id = $1 AND receiver_id = CASE WHEN m.sender_id = $1 THEN m.receiver_id ELSE m.sender_id END)
+            OR (receiver_id = $1 AND sender_id = CASE WHEN m.sender_id = $1 THEN m.receiver_id ELSE m.sender_id END)
+         ORDER BY created_at DESC LIMIT 1) as last_message
+      FROM messages m
+      JOIN users u ON (
+        CASE 
+          WHEN m.sender_id = $1 THEN u.id = m.receiver_id 
+          ELSE u.id = m.sender_id 
+        END
+      )
+      WHERE m.sender_id = $1 OR m.receiver_id = $1
+      GROUP BY 
+        CASE WHEN m.sender_id = $1 THEN m.receiver_id ELSE m.sender_id END,
+        u.name, u.email
+      ORDER BY last_message_time DESC
+      LIMIT 50
+    `;
+    
+    const result = await pool.query(query, [userId]);
+    return result.rows;
+  }
+
   static async semanticSearch(userId, searchQuery, limit = 10) {
     let queryEmbedding;
     try {

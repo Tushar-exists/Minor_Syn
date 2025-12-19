@@ -3,6 +3,7 @@ const router = express.Router();
 const Message = require('../models/Message');
 const { logger, logError } = require('../utils/logger');
 const authMiddleware = require('../middleware/auth');
+const { publishMessage } = require('../services/rabbitmq');
 
 router.post('/messages', authMiddleware, async (req, res) => {
   const { receiverId, message } = req.body;
@@ -18,6 +19,20 @@ router.post('/messages', authMiddleware, async (req, res) => {
       receiver_id: receiverId,
       message: message.trim()
     });
+
+    // Publish to RabbitMQ for Athena processing
+    try {
+      await publishMessage({
+        id: newMessage.id,
+        message: newMessage.message,
+        sender_id: senderId,
+        receiver_id: receiverId,
+        created_at: newMessage.created_at
+      });
+    } catch (rmqError) {
+      // Log but don't fail the request if RabbitMQ is unavailable
+      logger.warn('Failed to publish message to RabbitMQ:', rmqError);
+    }
 
     const io = req.app.get('io');
     const connectedUsers = req.app.get('connectedUsers'); 
