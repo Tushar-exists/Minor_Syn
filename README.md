@@ -45,8 +45,8 @@ On Windows, with Docker, Node and Python installed. It starts in demo mode with 
 > **Save your work first.** `SYNAPSE.bat` closes every running Node and Python program on the machine, not only its own.
 
 ```bash
-git clone https://github.com/Tushar-exists/Minor_Syn.git
-cd Minor_Syn
+git clone https://github.com/Tushar-exists/Synapse-Chat.git
+cd Synapse-Chat
 SYNAPSE.bat          # app on http://localhost:3001
 SYNAPSE.bat stop
 ```
